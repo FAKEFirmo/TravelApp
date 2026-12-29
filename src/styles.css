@@ -154,6 +154,8 @@ input:focus, textarea:focus { outline: 2px solid rgba(255,209,102,.5); outline-o
 select { font: inherit; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line);
   border-radius: 10px; padding: 9px 8px; color-scheme: dark; min-width: 0; }
 .hint { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); color: var(--muted); font-size: 12px; }
+/* Mouse and keyboard tips: not for touch screens (iPad), nor when they would run into the panel and legend */
+@media (pointer: coarse), (max-width: 1200px) { .hint { display: none; } }
 /* Header extras: search everywhere; grabber, + and layers buttons only on phones */
 .hrow { display: flex; align-items: center; justify-content: space-between; }
 #search { margin-top: 12px; padding: 7px 10px; }
@@ -178,7 +180,7 @@ select { font: inherit; color: var(--text); background: rgba(255,255,255,.06); b
 #lightbox .next { right: max(12px, env(safe-area-inset-right)); }
 #lightbox[data-single] .nav { display: none; }
 
-@media (max-width: 760px) {
+@media (max-width: 700px) {
   /* Bottom sheet (Apple Maps style): JS moves it between collapsed / half / full via --sheet-y */
   aside, aside.detail { top: calc(env(safe-area-inset-top) + 56px); left: 0; right: 0; bottom: 0; width: auto;
     border-radius: 18px 18px 0 0; border-bottom: 0; transform: translateY(var(--sheet-y, 60%)); transition: transform .32s cubic-bezier(.2,.8,.2,1); }
@@ -307,3 +309,41 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   font-size: 12px; color: var(--muted); cursor: pointer; }
 .xfer:hover { background: rgba(255,255,255,.05); }
 .xfer svg.lucide { width: 13px; height: 13px; vertical-align: 0; }
+
+/* ---------- iPad ---------- */
+@media (pointer: coarse) and (min-width: 701px) {
+  /* Finger-sized controls and slightly larger text */
+  body { font-size: 15px; }
+  aside, aside.detail { width: 360px; }
+  h1 { font-size: 22px; }
+  .stat small, .sh small, .act small, .legs small { font-size: 12px; }
+  .trip .meta, .dh .meta, .tl .leg { font-size: 13px; }
+  .legs li { padding: 9px 0; }
+  footer button, .trip .open, .views button, .seg button { min-height: 44px; }
+  .gear, .back, .menu summary { width: 44px; height: 44px; }
+  .gear { top: calc(var(--st) + 62px); }
+  .menu div { top: 50px; }
+  .menu div button { min-height: 44px; }
+  .add { min-height: 36px; }
+  dialog:not(#lightbox) { width: min(560px, calc(100vw - 48px)); }
+}
+@media (pointer: coarse) and (min-width: 701px) and (orientation: portrait) {
+  /* Upright: a strip of trip cards along the bottom; an opened trip makes it taller */
+  aside, aside.detail { top: auto; right: var(--sr); width: auto; }
+  aside.detail { height: 44%; }
+  header { display: flex; align-items: center; gap: 24px; padding: 14px 18px; }
+  .hrow { display: contents; }
+  header .stats { flex: 1; margin: 0; }
+  #search { flex: none; width: 210px; margin: 0; }
+  .fab { display: grid; place-items: center; order: 1; width: 44px; height: 44px; }
+  footer { display: none; }
+  .legend { top: var(--st); left: var(--sl); right: auto; bottom: auto; }
+
+  aside:not(.detail) .list { display: flex; gap: 10px; padding: 12px; overflow: auto hidden; overscroll-behavior-x: contain; }
+  aside:not(.detail) .empty { flex: 1; }
+  .list > .trip { flex: 0 0 250px; margin: 0; background: #141b3a; }
+  .list > .trip.on { flex-basis: 290px; background: #232741; }
+  /* cards scroll sideways, so no swipe to delete here: that's in the opened trip's menu. Legs are there too. */
+  .list > .trip .swipe { touch-action: pan-x; }
+  .list > .trip .swipe-actions, .list > .trip.on .legs { display: none; }
+}

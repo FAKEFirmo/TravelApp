@@ -69,8 +69,11 @@ function select(t: TripView | null) {
   current = t; focused = null; tab = 'timeline';
   if (t) sheet('half');
   render(true); globe.refresh();
-  list.querySelector('.trip.on')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // keep the tapped trip in view
+  showSelected('smooth');
 }
+/** Keep the selected trip's card in view */
+const showSelected = (behavior: ScrollBehavior = 'instant') =>
+  list.querySelector('.trip.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
 
 function fly(points: { lat: number; lng: number }[], leg: LegView | null = null, min?: number) {
   focused = leg;
@@ -80,11 +83,11 @@ function fly(points: { lat: number; lng: number }[], leg: LegView | null = null,
 
 // ---------- Panel ----------
 function render(keepScroll = false) {
-  const top = list.scrollTop;
+  const top = list.scrollTop, left = list.scrollLeft;
   if (!current) detail = false;
   $('aside').classList.toggle('detail', detail);
   list.innerHTML = detail && current ? renderDetail(current) : renderList();
-  list.scrollTop = keepScroll ? top : 0;
+  list.scrollTop = keepScroll ? top : 0; list.scrollLeft = keepScroll ? left : 0;
 }
 
 const modeIcons = (t: TripView) => [...new Set(t.legs.map(l => l.mode))].map(m => icon(MODES[m].icon)).join('');
@@ -100,7 +103,7 @@ function renderList() {
     <div class="trip swipeable ${t === current ? 'on' : ''}" data-id="${t.trip.id}">
       <div class="swipe">
         <div class="top"><span class="name">${esc(t.trip.name)}</span><span class="modes">${modeIcons(t)}</span></div>
-        <div class="meta">${tripDates(t)} · ${t.legs.length} legs · ${fmt(t.km)} km</div>
+        <div class="meta">${tripDates(t)} · ${n(t.legs.length, 'leg')} · ${fmt(t.km)} km</div>
         <ul class="legs">${t.legs.map(l => `
           <li data-i="${l.i}" class="${l === focused ? 'on' : ''}"><span class="dot" style="background:${MODES[l.mode].color}26;color:${MODES[l.mode].color}">${icon(MODES[l.mode].icon)}</span>
             <span>${code(l.from)} → ${code(l.to)}<small>${dfmt(l.date)}${l.info ? ' · ' + esc(l.info) : ''}</small></span>
@@ -222,7 +225,7 @@ list.addEventListener('click', async e => {
 });
 enableSwipe(list);
 
-function back() { detail = false; focused = null; tab = 'timeline'; sheet('half'); render(); globe.refresh(true); }
+function back() { detail = false; focused = null; tab = 'timeline'; sheet('half'); render(); showSelected(); globe.refresh(true); }
 $('#all').onclick = () => select(null);
 $<HTMLInputElement>('#search').addEventListener('input', e => {
   query = (e.target as HTMLInputElement).value;
@@ -243,7 +246,7 @@ pullEl.querySelector('span')!.innerHTML = icon('Archive');
 let held = false; // swallow the click that ends a pull
 {
   const ARM = 64, MAX = 110, FILL = 750; // px of pull before the ring starts filling, rubber-band cap, ms to fill
-  let y0: number | null = null, pulling = false, armed = false, ready = false, timer = 0;
+  let x0 = 0, y0: number | null = null, pulling = false, armed = false, ready = false, timer = 0;
   const atBottom = () => list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
   const set = (pull: number) => {
     list.style.transform = pull ? `translateY(${-pull}px)` : '';
@@ -264,16 +267,17 @@ let held = false; // swallow the click that ends a pull
     list.classList.add('springback'); set(0);
     setTimeout(() => list.classList.remove('springback'), 250);
   };
-  const start = (y: number, target: EventTarget | null) => {
+  const start = (x: number, y: number, target: EventTarget | null) => {
     if (detail || (target as Element).closest?.('input, .swipe-actions')) return;
-    y0 = y; pulling = false; held = false;
+    x0 = x; y0 = y; pulling = false; held = false;
     // + the part of a half-open phone sheet that sits below the screen, so the ring stays visible
     pullEl.style.bottom = `${aside.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + 14 + (phone.matches ? detentY(detent) : 0)}px`;
   };
   /** Returns true while the gesture is a pull (caller then stops the native scroll) */
-  const move = (y: number) => {
+  const move = (x: number, y: number) => {
     if (y0 === null) return false;
     if (!pulling) {
+      if (strip.matches && Math.abs(x - x0) >= y0 - y) { if (x !== x0) y0 = null; return false; } // sideways: scroll the cards
       if (!(atBottom() && y < y0)) { if (!atBottom()) y0 = y; return false; } // keep scrolling normally until the end
       pulling = true; y0 = y;
     }
@@ -282,13 +286,13 @@ let held = false; // swallow the click that ends a pull
     set(MAX * (1 - Math.exp(-raw / MAX))); // rubber band: easy at first, harder near the cap
     return true;
   };
-  list.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientY, e.target); }, { passive: true });
-  list.addEventListener('touchmove', e => { if (e.touches.length === 1 && move(e.touches[0].clientY)) e.preventDefault(); }, { passive: false });
+  list.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target); }, { passive: true });
+  list.addEventListener('touchmove', e => { if (e.touches.length === 1 && move(e.touches[0].clientX, e.touches[0].clientY)) e.preventDefault(); }, { passive: false });
   list.addEventListener('touchend', () => y0 !== null && release());
   list.addEventListener('touchcancel', () => y0 !== null && release());
   // Mouse: drag the list upward with the button held
-  list.addEventListener('mousedown', e => { if (e.button === 0) start(e.clientY, e.target); });
-  addEventListener('mousemove', e => { if (y0 !== null && e.buttons === 1 && move(e.clientY)) e.preventDefault(); });
+  list.addEventListener('mousedown', e => { if (e.button === 0) start(e.clientX, e.clientY, e.target); });
+  addEventListener('mousemove', e => { if (y0 !== null && e.buttons === 1 && move(e.clientX, e.clientY)) e.preventDefault(); });
   addEventListener('mouseup', () => { if (y0 !== null) { if (pulling) held = true; release(); } });
 }
 // ---------- Photo viewer: arrows, keys or swipe through the whole trip ----------
@@ -327,7 +331,10 @@ lightbox.addEventListener('pointerup', e => {
 });
 
 // ---------- Bottom sheet (phones): collapsed / half / full, dragged by the grabber or header ----------
-const aside = $('aside'), phone = matchMedia('(max-width: 760px)');
+const aside = $('aside'), phone = matchMedia('(max-width: 700px)');
+// iPad: upright the panel is a strip of trip cards along the bottom, sideways it stays on the left (see styles.css)
+const tablet = matchMedia('(pointer: coarse) and (min-width: 701px)');
+const strip = matchMedia('(pointer: coarse) and (min-width: 701px) and (orientation: portrait)');
 type Detent = 'collapsed' | 'half' | 'full';
 let detent: Detent = 'collapsed';
 function detentY(d: Detent) {
@@ -339,7 +346,13 @@ function placeSheet(y: number) {
   aside.style.setProperty('--sheet-y', y + 'px');
   // keep the globe centred in the space above the sheet
   // (sheet top on screen = offsetTop + y; free area is [0, top], its centre vs. the screen centre)
-  globe.offset(phone.matches ? Math.min(0, (aside.offsetTop + y) / 2 - innerHeight / 2) : 0);
+  globe.offset(0, Math.min(0, (aside.offsetTop + y) / 2 - innerHeight / 2));
+}
+/** Same for the iPad panel; on a computer the globe stays in the middle of the window */
+function placeGlobe() {
+  if (phone.matches) return;
+  const r = aside.getBoundingClientRect();
+  globe.offset(tablet.matches && !strip.matches ? r.right / 2 : 0, strip.matches ? (r.top - innerHeight) / 2 : 0);
 }
 function sheet(d: Detent) {
   detent = d;
@@ -364,7 +377,8 @@ function sheet(d: Detent) {
     const ds: Detent[] = detail ? ['half', 'full'] : ['collapsed', 'half', 'full'];
     sheet(ds.reduce((a, b) => Math.abs(detentY(b) - y) < Math.abs(detentY(a) - y) ? b : a));
   });
-  addEventListener('resize', () => sheet(detent));
+  addEventListener('resize', () => { sheet(detent); placeGlobe(); });
+  new ResizeObserver(placeGlobe).observe(aside); // the panel grows when a trip is selected or opened
   phone.addEventListener('change', () => { aside.style.removeProperty('--sheet-y'); sheet(detent); });
 }
 

@@ -71,7 +71,7 @@ Il simulatore iOS si rimuove da Xcode (vedi tabella sopra).
 Il file [`.github/workflows/build.yml`](.github/workflows/build.yml) compila su GitHub a ogni push su `main`:
 
 - **macOS:** file `.dmg` (non firmato)
-- **iOS:** app per il simulatore (`little-prince-ios-simulator.zip`)
+- **iOS:** app per il simulatore con il widget (`little-prince-ios-simulator.zip`) e app per iPad/iPhone non firmata (`little-prince-ios-device.zip`), che `npm run ipad` firma e installa dal Mac senza aggiungere altri programmi
 - **Web:** versione installabile da Safari, pubblicata su <https://fakefirmo.github.io/TravelApp/> (GitHub Pages, gratuito)
 
 Per scaricare i risultati: pagina _Actions_ del repository → ultima esecuzione → _Artifacts_, oppure:

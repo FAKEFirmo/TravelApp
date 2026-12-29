@@ -11,7 +11,8 @@
     "test": "node --experimental-strip-types --no-warnings src/model.test.ts",
     "places": "node --experimental-strip-types --no-warnings scripts/build-places.mjs",
     "land": "node --experimental-strip-types --no-warnings scripts/build-land.mjs",
-    "widget": "bash scripts/install-mac-widget.sh"
+    "widget": "bash scripts/install-mac-widget.sh",
+    "ipad": "bash scripts/install-ipad.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

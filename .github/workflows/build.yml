@@ -28,16 +28,23 @@ jobs:
           name: little-prince-macos
           path: src-tauri/target/release/bundle/dmg/*.dmg
 
-  ios-simulator:
+  # The simulator app comes with the widget; the device app is unsigned: scripts/install-ipad.sh signs it on your Mac
+  ios:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: simulator, rust: aarch64-apple-ios-sim, build: --debug --target aarch64-sim }
+          - { name: device, rust: aarch64-apple-ios, build: --target aarch64 --no-sign --archive-only }
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: aarch64-apple-ios-sim }
+        with: { targets: "${{ matrix.rust }}" }
       - uses: swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
+        with: { workspaces: src-tauri, key: "${{ matrix.name }}" }
       - run: npm ci
       - run: command -v xcodegen || brew install xcodegen
       # ponytail: the Xcode project is generated fresh each run; commit src-tauri/gen/apple once it needs custom settings
@@ -49,17 +56,25 @@ jobs:
           plist=$(find src-tauri/gen/apple -name Info.plist -path "*_iOS*" | head -1)
           /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$plist"
           /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$plist"
-      - run: npx tauri ios build --debug --target aarch64-sim --ci
-      - name: Collect simulator app
+      # Folder shared with the widget; it has to be in Xcode's entitlements before the build
+      - name: Allow the widget's App Group
         run: |
-          app=$(find src-tauri/gen/apple/build -name "*.app" -type d -path "*sim*" | head -1)
+          ent=$(find src-tauri/gen/apple -name "*_iOS.entitlements" | head -1)
+          test -n "$ent"
+          /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+            -c "Add :com.apple.security.application-groups:0 string group.com.littleprince.app" "$ent"
+      - run: npx tauri ios build ${{ matrix.build }} --ci
+      - name: Collect app
+        run: |
+          app=$(find src-tauri/gen/apple/build -name "*.app" -type d | grep -v dSYM | head -1)
           echo "Found: $app"
           test -n "$app"
-          ditto -c -k --keepParent "$app" little-prince-ios-simulator.zip
+          if [ "${{ matrix.name }}" = simulator ]; then bash scripts/add-ios-widget.sh "$app"; fi
+          ditto -c -k --keepParent "$app" little-prince-ios-${{ matrix.name }}.zip
       - uses: actions/upload-artifact@v5
         with:
-          name: little-prince-ios-simulator
-          path: little-prince-ios-simulator.zip
+          name: little-prince-ios-${{ matrix.name }}
+          path: little-prince-ios-${{ matrix.name }}.zip
 
   windows:
     runs-on: windows-latest

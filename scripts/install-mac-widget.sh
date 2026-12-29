@@ -22,7 +22,7 @@ APP="src-tauri/target/release/bundle/macos/Little Prince.app"
 #    Xcode's working files go to a temp folder: its build database doesn't like this project's path.
 node --experimental-strip-types --no-warnings widget/world.mjs > widget/world.json
 XCB="$(mktemp -d)"
-xcodebuild -quiet -project widget/LittlePrinceWidget.xcodeproj -target LittlePrinceWidget -configuration Release \
+xcodebuild -quiet -project widget/LittlePrinceWidget.xcodeproj -target LittlePrinceWidget -configuration Release -sdk macosx \
   ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES DEVELOPMENT_TEAM="$TEAM" LP_APP_GROUP="$GROUP" MARKETING_VERSION="$VERSION" \
   CURRENT_PROJECT_VERSION="$(date +%s)" \
   SYMROOT="$XCB/build" OBJROOT="$XCB/obj" -allowProvisioningUpdates build

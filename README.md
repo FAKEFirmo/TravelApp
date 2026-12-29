@@ -23,6 +23,20 @@ npm run widget   # builds the app with the widget, signs it, installs it in /App
 
 Then right-click the desktop → **Edit Widgets** → search "Little Prince". Code: `widget/` (a small Xcode widget-extension project) and `scripts/install-mac-widget.sh`.
 
+## iPad and iPhone, with the widget (personal use)
+
+The same widget runs on iOS 17 or later. GitHub builds the app; your Mac signs it with your own Apple ID and installs it, so it needs Xcode and the `gh` command, but nothing else. Plug in the iPad, unlock it, tap **Trust**, then:
+
+```sh
+npm run ipad     # downloads the latest build of main, adds the widget, signs, installs
+```
+
+- First time on the iPad: turn on Settings → Privacy & Security → **Developer Mode**, and trust your Apple ID in Settings → General → **VPN & Device Management**.
+- Open the app once, then long-press the Home Screen → **Edit** → **Add Widget** → "Little Prince".
+- With a free Apple ID the app stops opening after 7 days: run the command again, your trips stay.
+
+The simulator build (`little-prince-ios-simulator`) comes with the widget already inside.
+
 ## Develop
 
 Requires Node 22+ and Rust (`rustup`).

@@ -261,8 +261,8 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
     },
     /** Terrain relief on/off (mountains raised and shaded) */
     relief(on: boolean) { wantRelief = on; layer?.relief(on); paintCountries(); restack(); },
-    /** Shift the globe vertically (px) so it stays centred in the area a bottom sheet leaves free */
-    offset(y: number) { globe.globeOffset([0, y]); },
+    /** Shift the globe (px) so it stays centred in the area the panel leaves free */
+    offset(x: number, y: number) { globe.globeOffset([x, y]); },
     satellite(on: boolean) {
       sat = on;
       // Load the texture once and swap it in/out ourselves: globeImageUrl's async load could land after

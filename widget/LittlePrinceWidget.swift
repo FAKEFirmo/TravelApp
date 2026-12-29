@@ -1,4 +1,4 @@
-// macOS widget: your visited countries seen from orbit, like a photo from space: an angled view with the curved
+// macOS, iPhone and iPad widget: your visited countries seen from orbit, like a photo from space: an angled view with the curved
 // horizon and the atmosphere at the top, framed automatically around the places you've been.
 // Widgets can't animate live, so the timeline holds one picture every 10 minutes; the camera sways slowly.
 // Data comes from the app (widget.json in the shared App Group folder), country shapes from world.json.

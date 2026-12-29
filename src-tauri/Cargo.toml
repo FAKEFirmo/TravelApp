@@ -38,7 +38,7 @@ strip = true
 [profile.dev.package."*"]
 opt-level = 2
 
-# macOS widget: ask Foundation for the App Group folder (macOS won't let apps create it themselves).
+# macOS and iOS widget: ask Foundation for the App Group folder (the system won't let apps create it themselves).
 # Already in the dependency tree via Tauri; listed here to enable the APIs we call.
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSFileManager", "NSString", "NSURL"] }
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSFileManager", "NSString", "NSURL"] }
