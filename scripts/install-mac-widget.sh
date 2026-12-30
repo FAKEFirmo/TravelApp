@@ -11,7 +11,7 @@ IDENTITY=$(security find-identity -v -p codesigning | awk '/Apple Development/ {
 [ -n "$IDENTITY" ] || { echo "No Apple Development certificate. Xcode → Settings → Accounts → add your Apple ID → Manage Certificates → +"; exit 1; }
 TEAM=$(security find-certificate -Z -a -c "Apple Development" -p | openssl x509 -noout -subject | sed -n 's/.*OU=\([A-Z0-9]*\).*/\1/p' | head -1)
 GROUP="$TEAM.com.littleprince.app"
-VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+VERSION=$(node -p "require('./package.json').version")
 echo "Signing as team $TEAM, shared folder $GROUP"
 
 # 1. The app (release build), told where to write the widget's data

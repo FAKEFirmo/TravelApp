@@ -1,4 +1,5 @@
 // App shell: state, side panel, forms. Globe drawing lives in globe.ts, storage in store.ts.
+import { version } from '../package.json';
 import placesUrl from './data/places.json?url';
 import satelliteUrl from './assets/earth-blue-marble.jpg';
 import { isTauri } from '@tauri-apps/api/core';
@@ -7,8 +8,8 @@ import {
   type Aircraft, type Activity, type Kind, type Leg, type LegView, type Library, type Mode, type Place, type Stop, type Trip, type TripView,
 } from './model';
 import { load, save, addPhoto, deletePhoto, photoUrl, fullPhotoUrl, saveFile, updateWidget, android } from './store';
-import { createGlobe } from './globe';
-import { icon, esc, fmt, dfmt, hm, ask, enableSwipe, validate, toast } from './ui';
+import { createGlobe, THEMES, ACCENTS } from './globe';
+import { icon, esc, units, len, unit, dist, dfmt, hm, ask, enableSwipe, validate, toast } from './ui';
 import { exportBackup, readBackup, restoreBackup, deletePhotos, summary, backupName } from './backup';
 
 const n = (k: number, one: string, many = one + 's') => `${k} ${k === 1 ? one : many}`;
@@ -37,7 +38,7 @@ function rebuild() {
   visited = new Set(trips.flatMap(t => [...t.countries]));
   $('#stats').innerHTML = [
     [trips.length, 'trips'], [trips.reduce((n, t) => n + t.legs.length, 0), 'legs'],
-    [visited.size, 'countries'], [fmt(trips.reduce((n, t) => n + t.km, 0)), 'km'],
+    [visited.size, 'countries'], [len(trips.reduce((n, t) => n + t.km, 0)), unit()],
   ].map(([v, k]) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join('');
 }
 
@@ -103,11 +104,11 @@ function renderList() {
     <div class="trip swipeable ${t === current ? 'on' : ''}" data-id="${t.trip.id}">
       <div class="swipe">
         <div class="top"><span class="name">${esc(t.trip.name)}</span><span class="modes">${modeIcons(t)}</span></div>
-        <div class="meta">${tripDates(t)} · ${n(t.legs.length, 'leg')} · ${fmt(t.km)} km</div>
+        <div class="meta">${tripDates(t)} · ${n(t.legs.length, 'leg')} · ${dist(t.km)}</div>
         <ul class="legs">${t.legs.map(l => `
           <li data-i="${l.i}" class="${l === focused ? 'on' : ''}"><span class="dot" style="background:${MODES[l.mode].color}26;color:${MODES[l.mode].color}">${icon(MODES[l.mode].icon)}</span>
             <span>${code(l.from)} → ${code(l.to)}<small>${dfmt(l.date)}${l.info ? ' · ' + esc(l.info) : ''}</small></span>
-            <span class="km">${fmt(l.km)} km</span></li>`).join('')}
+            <span class="km">${dist(l.km)}</span></li>`).join('')}
         </ul>
         <button class="open" data-open>Open trip${icon('ChevronRight')}</button>
       </div>
@@ -130,7 +131,7 @@ function renderDetail(t: TripView) {
       <details class="menu"><summary title="More">${icon('Ellipsis')}</summary>
         <div><button data-edit-trip>${icon('Pencil')}Edit trip</button>
           <button class="del" data-del-trip="${t.trip.id}">${icon('Trash2')}Delete trip</button></div></details></div>
-    <div class="stats">${[[stops.length, 'stops'], [t.trip.activities.length, 'activities'], [t.countries.size, 'countries'], [fmt(t.km), 'km']]
+    <div class="stats">${[[stops.length, 'stops'], [t.trip.activities.length, 'activities'], [t.countries.size, 'countries'], [len(t.km), unit()]]
       .map(([v, k]) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join('')}</div>
     <div class="seg"><button class="${tab === 'timeline' ? 'on' : ''}" data-tab="timeline">Timeline</button>
       <button class="${tab === 'photos' ? 'on' : ''}" data-tab="photos">Photos · ${tripPhotos(t).length}</button></div>
@@ -154,7 +155,7 @@ function renderDetail(t: TripView) {
       </li>${l ? `
       <li class="leg ${l === focused ? 'on' : ''}" data-i="${l.i}"><span class="ic" style="color:${MODES[l.mode].color}">${icon(MODES[l.mode].icon)}</span>
         <span>${MODES[l.mode].label}${l.info ? ' · ' + esc(l.info) : ''}${l.aircraft && AIRCRAFT[l.aircraft] ? ' · ' + AIRCRAFT[l.aircraft].short : ''} · ${dfmt(l.date)}</span>
-        <span class="km">${fmt(l.km)} km</span></li>${l === focused && l.mode === 'flight' ? `<li class="fcw">${flightCard(l)}</li>` : ''}` : ''}`;
+        <span class="km">${dist(l.km)}</span></li>${l === focused && l.mode === 'flight' ? `<li class="fcw">${flightCard(l)}</li>` : ''}` : ''}`;
     }).join('')}
     </ol>`}`;
 }
@@ -187,11 +188,11 @@ function flightCard(l: LegView) {
   return `<div class="fc">
     <div class="fc-top"><span class="al">${al || icon('Plane')}</span>
       <div><b>${airline ? airline + ' · ' : ''}${esc(l.info || 'Flight')}</b>
-        <small>${code(l.from)} → ${code(l.to)} · ${dfmt(l.date)} · ${fmt(l.km)} km${a ? ' · ≈ ' + hm(l.km / a.cruise * 60 + 30) : ''}</small></div></div>
+        <small>${code(l.from)} → ${code(l.to)} · ${dfmt(l.date)} · ${dist(l.km)}${a ? ' · ≈ ' + hm(l.km / a.cruise * 60 + 30) : ''}</small></div></div>
     ${a ? `${planeSvg(a)}
     <div class="ac">${a.name}<small>drawn to scale</small></div>
-    <dl><div><dt>Seats</dt><dd>${a.seats}</dd></div><div><dt>Range</dt><dd>${fmt(a.range)} km</dd></div>
-      <div><dt>Cruise</dt><dd>${a.cruise} km/h</dd></div><div><dt>Length</dt><dd>${a.len} m</dd></div>
+    <dl><div><dt>Seats</dt><dd>${a.seats}</dd></div><div><dt>Range</dt><dd>${dist(a.range)}</dd></div>
+      <div><dt>Cruise</dt><dd>${units.miles ? `${len(a.cruise)} mph` : `${a.cruise} km/h`}</dd></div><div><dt>Length</dt><dd>${a.len} m</dd></div>
       <div><dt>Wingspan</dt><dd>${a.span} m</dd></div><div><dt>Engines</dt><dd>${a.eng}${a.prop ? ' · turboprop' : ''}</dd></div></dl>`
       : `<div class="seat" style="color:var(--muted)">No aircraft set — edit the trip to add one</div>`}
     ${l.seat || l.cls ? `<div class="seat">${icon('Armchair')} ${[l.seat && 'Seat ' + esc(l.seat), l.cls && esc(l.cls)].filter(Boolean).join(' · ')}</div>` : ''}
@@ -818,27 +819,43 @@ function setView(sat: boolean) {
 $('#layers').onclick = () => setView(!satellite);
 
 // ---------- Settings (per device) ----------
-const settings = { relief: true, sea: true };
+const settings = { relief: true, sea: true, spin: true, names: true, theme: 'night', accent: 'gold', units: 'km' };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('lp-settings') ?? '{}')); } catch { /* defaults */ }
-const saveSettings = () => { try { localStorage.setItem('lp-settings', JSON.stringify(settings)); } catch { /* private mode: not remembered */ } };
-const setRelief = $<HTMLInputElement>('#setRelief');
-setRelief.checked = settings.relief;
-globe.relief(settings.relief);
-setRelief.onchange = () => {
-  settings.relief = setRelief.checked;
-  saveSettings();
-  globe.relief(settings.relief);
-};
-// Computers only for now: phones and tablets don't get the switch and don't download the picture
-const setSea = $<HTMLInputElement>('#setSea'), seaOk = matchMedia('(pointer: fine)').matches;
+if (!Object.hasOwn(THEMES, settings.theme)) settings.theme = 'night';
+if (!Object.hasOwn(ACCENTS, settings.accent)) settings.accent = 'gold';
+const chips = (name: string, items: { value: string; label: string; dot?: string }[]) => items.map(i =>
+  `<label><input type="radio" name="${name}" value="${i.value}">${i.dot ? `<i style="background:${i.dot}"></i>` : ''}${i.label}</label>`).join('');
+$('#setTheme').innerHTML = chips('theme', Object.entries(THEMES).map(([value, t]) => ({ value, label: t.label, dot: t.land })));
+$('#setAccent').innerHTML = chips('accent', Object.entries(ACCENTS).map(([value, a]) => ({ value, label: a.label, dot: a.ui })));
+$('#setUnits').innerHTML = chips('units', [{ value: 'km', label: 'Kilometres' }, { value: 'mi', label: 'Miles' }]);
+// Sea depth is for computers only for now: phones and tablets don't get the switch and don't download the picture
+const seaOk = matchMedia('(pointer: fine)').matches;
 $('#seaRow').hidden = !seaOk;
-setSea.checked = settings.sea;
-if (seaOk) globe.sea(settings.sea);
-setSea.onchange = () => {
-  settings.sea = setSea.checked;
-  saveSettings();
-  globe.sea(settings.sea);
+function applySettings() {
+  const accent = settings.accent as keyof typeof ACCENTS;
+  document.documentElement.style.setProperty('--gold-rgb', ACCENTS[accent].ui.slice(1).match(/../g)!.map(h => parseInt(h, 16)).join(', '));
+  units.miles = settings.units === 'mi';
+  globe.look(settings.theme as keyof typeof THEMES, accent);
+  globe.relief(settings.relief);
+  globe.sea(seaOk && settings.sea);
+  globe.spin(settings.spin);
+  globe.names(settings.names);
+}
+applySettings();
+// Every control's name is its key in `settings`
+const setInputs = [...document.querySelectorAll<HTMLInputElement>('#settings input')];
+for (const i of setInputs) {
+  const v = settings[i.name as keyof typeof settings];
+  i.checked = i.type === 'radio' ? i.value === v : !!v;
+}
+$('#settings').onchange = e => {
+  const i = e.target as HTMLInputElement, before = settings.units;
+  Object.assign(settings, { [i.name]: i.type === 'radio' ? i.value : i.checked });
+  try { localStorage.setItem('lp-settings', JSON.stringify(settings)); } catch { /* private mode: not remembered */ }
+  applySettings();
+  if (settings.units !== before) { rebuild(); render(true); globe.refresh(true); }
 };
+$('#version').textContent = `Little Prince ${version}`;
 $('#gear').innerHTML = icon('Settings');
 $('#gear').onclick = () => $<HTMLDialogElement>('#settings').showModal();
 
@@ -860,8 +877,8 @@ function renderStats() {
   if (!trips.length) return `<p class="m">Add a trip to see your stats.</p>`;
   const rows = [...years].sort((a, b) => b[0].localeCompare(a[0]));
   const countries = [...first].sort((a, b) => a[1].localeCompare(b[1]));
-  return `<table class="sx"><tr><th>Year</th><th class="r">Trips</th><th class="r">Countries</th><th class="r">km</th></tr>${
-    rows.map(([y, v]) => `<tr><td>${y}</td><td class="r">${v.trips.size}</td><td class="r">${v.countries.size}</td><td class="r">${fmt(v.km)}</td></tr>`).join('')}</table>
+  return `<table class="sx"><tr><th>Year</th><th class="r">Trips</th><th class="r">Countries</th><th class="r">${unit()}</th></tr>${
+    rows.map(([y, v]) => `<tr><td>${y}</td><td class="r">${v.trips.size}</td><td class="r">${v.countries.size}</td><td class="r">${len(v.km)}</td></tr>`).join('')}</table>
     <p class="sh2">Countries · ${countries.length}</p>
     <table class="sx"><tr><th>Country</th><th>First visit</th><th class="r">Trips</th></tr>${
     countries.map(([c, d]) => `<tr><td>${esc(c)}</td><td>${dfmt(d, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td class="r">${tripsIn.get(c) ?? 0}</td></tr>`).join('')}</table>`;

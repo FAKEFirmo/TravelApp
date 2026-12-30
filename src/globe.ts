@@ -7,14 +7,28 @@ import reliefUrl from './data/relief.png';
 import seaUrl from './data/sea.jpg';
 import satelliteUrl from './assets/earth-blue-marble.jpg';
 import { MODES, KINDS, km, type Activity, type LegView, type Place, type TripView } from './model';
-import { icon, esc, rgba, fmt } from './ui';
+import { icon, esc, rgba, dist } from './ui';
 
 export interface GlobeState {
   trips: TripView[]; current: TripView | null; focused: LegView | null; detail: boolean; visited: Set<string>;
 }
 export interface GlobeEvents { trip(t: TripView): void; place(p: Place): void; act(a: Activity): void }
 
-const STYLE = { ocean: '#13204a', land: '#2b4580', visited: '#e3b25a', border: '#cddaff' };
+/** Globe colours (Settings). glow = the ocean's own light, air = the halo, sea = multipliers that tint the sea depth picture */
+export const THEMES = {
+  night: { label: 'Night', ocean: '#13204a', glow: '#0b1438', land: '#2b4580', border: '#cddaff', air: '#9fb4ff', sea: [1, 1, 1] },
+  ink: { label: 'Ink', ocean: '#14161c', glow: '#0a0b10', land: '#3d424f', border: '#dfe3ee', air: '#aab0c4', sea: [2.7, 0.66, 0.38] },
+  forest: { label: 'Forest', ocean: '#0c2a33', glow: '#071a20', land: '#2f6650', border: '#d3f0e0', air: '#8fd8c4', sea: [0.8, 1.35, 0.6] },
+  dusk: { label: 'Dusk', ocean: '#2a1840', glow: '#1a0e2b', land: '#6a3f78', border: '#f3d9ff', air: '#d3a4ff', sea: [4.2, 0.5, 0.8] },
+};
+/** Highlight colours (Settings): ui = buttons and selection, land = visited countries */
+export const ACCENTS = {
+  gold: { label: 'Gold', ui: '#ffd166', land: '#e3b25a' },
+  rose: { label: 'Rose', ui: '#ff9eb0', land: '#e27f93' },
+  mint: { label: 'Mint', ui: '#8fe3b5', land: '#62bd8c' },
+  sky: { label: 'Sky', ui: '#8fd0ff', land: '#5faee0' },
+};
+let style = { ...THEMES.night, visited: ACCENTS.gold.land };
 const range = (a: number, b: number, step: number) => Array.from({ length: Math.floor((b - a) / step) + 1 }, (_, i) => a + i * step);
 // Graticule every 30° as [lng, lat] lines, under the land so it only shows on the ocean
 const GRID = [
@@ -80,7 +94,7 @@ function countryLayer(buf: ArrayBuffer, tex: any) {
   const flat = { land: landPos, border: borderPos }, high = { land: raised(landPos, landH), border: raised(borderPos, borderH) };
   const material = reliefMaterial(tex);
   const landMesh = new Mesh(land, material);
-  const borders = new LineSegments(borderGeo, new LineBasicMaterial({ color: STYLE.border, transparent: true, opacity: 0.28 }));
+  const borders = new LineSegments(borderGeo, new LineBasicMaterial({ color: style.border, transparent: true, opacity: 0.28 }));
   const grid = new LineSegments(new GeoJsonGeometry({ type: 'MultiLineString', coordinates: GRID }, R.grid, 3),
     new LineBasicMaterial({ color: '#aabeff', transparent: true, opacity: 0.1, depthWrite: false }));
   const group = new Group();
@@ -101,9 +115,10 @@ function countryLayer(buf: ArrayBuffer, tex: any) {
     },
     paint(visited: Set<string>, sat: boolean) {
       landMesh.visible = grid.visible = !sat;
+      borders.material.color.set(style.border);
       borders.material.opacity = sat ? 0.18 : 0.28;
       for (const r of ranges) {
-        c.set(visited.has(r.name) ? STYLE.visited : STYLE.land);
+        c.set(visited.has(r.name) ? style.visited : style.land);
         for (let i = r.start; i < r.start + r.count; i++) colors.setXYZ(i, c.r, c.g, c.b);
       }
       colors.needsUpdate = true;
@@ -129,7 +144,7 @@ export function centre(points: { lat: number; lng: number }[], min = 0.35) {
 type Mark = { lat: number; lng: number; p?: Place; label?: boolean; a?: Activity; more?: number };
 
 export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeEvents) {
-  let sat = false, wantRelief = false, wantSea = false, lastAlt = 2.4, satTex: any = null, seaTex: any = null, layer: ReturnType<typeof countryLayer> | null = null, zoomTimer = 0;
+  let sat = false, wantRelief = false, wantSea = false, spin = true, names = true, lastAlt = 2.4, satTex: any = null, seaTex: any = null, layer: ReturnType<typeof countryLayer> | null = null, zoomTimer = 0;
   const s = state;
   const paintCountries = () => { const { current, visited } = s(); layer?.paint(current ? current.countries : visited, sat); };
   const arcColor = (l: any) => {
@@ -139,7 +154,7 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
 
   const globe = new Globe(el, { rendererConfig: { antialias: true, powerPreference: 'high-performance' } })
     .backgroundColor('rgba(0,0,0,0)')
-    .atmosphereColor('#9fb4ff').atmosphereAltitude(0.18)
+    .atmosphereColor(style.air).atmosphereAltitude(0.18)
     .customLayerData([]).customThreeObject(() => layer!.group)
     .arcStartLat((l: any) => l.from.lat).arcStartLng((l: any) => l.from.lng)
     .arcEndLat((l: any) => l.to.lat).arcEndLng((l: any) => l.to.lng)
@@ -147,7 +162,7 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
     .arcAltitudeAutoScale(0.4)
     // Start/end at the dots' height: on the bare surface the last bit of each line hid under the raised land
     .arcStartAltitude((l: any) => MARK_ALT + lift(l.from.lat, l.from.lng)).arcEndAltitude((l: any) => MARK_ALT + lift(l.to.lat, l.to.lng))
-    .arcLabel((l: any) => `${icon(MODES[l.mode as keyof typeof MODES].icon)} <b>${esc(l.from.name)} → ${esc(l.to.name)}</b><br>${esc(l.trip.name)} · ${fmt(l.km)} km`)
+    .arcLabel((l: any) => `${icon(MODES[l.mode as keyof typeof MODES].icon)} <b>${esc(l.from.name)} → ${esc(l.to.name)}</b><br>${esc(l.trip.name)} · ${dist(l.km)}`)
     .onArcClick((l: any) => { const t = s().trips.find(t => t.trip === l.trip); if (t) on.trip(t); })
     .htmlLat('lat').htmlLng('lng').htmlAltitude((m: any) => MARK_ALT + lift(m.lat, m.lng)).htmlTransitionDuration(0)
     .htmlElement((d: object) => {
@@ -174,7 +189,8 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
   const paint = () => {
     const sea = !sat && wantSea && !!seaTex?.image; // plain ocean until the depth picture has loaded
     mat.map = sat ? satTex : sea ? seaTex : null; mat.needsUpdate = true;
-    mat.color.set(mat.map ? '#ffffff' : STYLE.ocean); mat.emissive.set(mat.map ? '#000000' : '#0b1438');
+    mat.color.set(mat.map ? '#ffffff' : style.ocean); mat.emissive.set(mat.map ? '#000000' : style.glow);
+    if (sea) mat.color.setRGB(...style.sea);
     mat.emissiveIntensity = 0.6; mat.shininess = 6;
   };
   paint();
@@ -228,7 +244,7 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
     // Every place a line ends at gets its own dot, so dots always sit on the line ends. Only the names are
     // thinned out: cities before airports, and a name only shows if no shown name is within ~alt*400 km (≈ 45px)
     const named: Place[] = [];
-    if (current) for (const p of [...places].sort((a, b) => +!!a.iata - +!!b.iata))
+    if (current && names) for (const p of [...places].sort((a, b) => +!!a.iata - +!!b.iata))
       if (named.every(q => km(p, q) > alt * 400)) named.push(p);
     let marks: Mark[] = places.map(p => ({ p, lat: p.lat, lng: p.lng, label: named.includes(p) }));
     // Detail view: activity icons appear once zoomed in; too-close ones fold into a +N badge
@@ -251,7 +267,7 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
         .arcDashLength(current ? 0.5 : 1).arcDashGap(current ? 0.08 : 0).arcDashAnimateTime(current ? 2500 : 0)
         .arcColor(arcColor);
       paintCountries();
-      globe.controls().autoRotate = !current;
+      globe.controls().autoRotate = spin && !current;
       // Overview: face the middle of everywhere you've been (then slowly rotate), not wherever the globe stopped
       const all = trips.flatMap(t => t.places);
       const pov = current ? centre(current.places) : all.length ? { ...centre(all), altitude: 2.4 } : { altitude: 2.4 };
@@ -262,8 +278,18 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
       globe.arcColor(arcColor);
       globe.pointOfView(centre(points, min), 1000);
     },
+    /** Colours of the globe and of visited countries */
+    look(theme: keyof typeof THEMES, accent: keyof typeof ACCENTS) {
+      style = { ...THEMES[theme], visited: ACCENTS[accent].land };
+      globe.atmosphereColor(style.air);
+      paint(); paintCountries();
+    },
+    /** Slow rotation while no trip is open */
+    spin(on: boolean) { spin = on; controls.autoRotate = on && !s().current; },
+    /** Place names next to the dots of the open trip */
+    names(on: boolean) { if (on === names) return; names = on; scale(lastAlt, true); },
     /** Terrain relief on/off (mountains raised and shaded) */
-    relief(on: boolean) { wantRelief = on; layer?.relief(on); paintCountries(); restack(); },
+    relief(on: boolean) { if (on === wantRelief) return; wantRelief = on; layer?.relief(on); paintCountries(); restack(); },
     /** Sea depth on/off (the ocean gets darker with depth); the picture loads the first time it's needed */
     sea(on: boolean) {
       wantSea = on;

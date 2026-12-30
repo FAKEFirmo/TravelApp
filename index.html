@@ -90,8 +90,14 @@
 
   <dialog id="settings" class="small"><form method="dialog">
     <h3>Settings</h3>
-    <label class="check switch"><span>Terrain relief<small>Mountains and valleys in 3D</small></span><input type="checkbox" role="switch" id="setRelief"></label>
-    <label class="check switch" id="seaRow"><span>Sea depth<small>The sea gets darker the deeper it is</small></span><input type="checkbox" role="switch" id="setSea"></label>
+    <div class="pick"><span id="setThemeL">Globe colours</span><div class="chips" id="setTheme" role="radiogroup" aria-labelledby="setThemeL"></div></div>
+    <div class="pick"><span id="setAccentL">Highlight colour</span><div class="chips" id="setAccent" role="radiogroup" aria-labelledby="setAccentL"></div></div>
+    <label class="check switch"><span>Terrain relief<small>Mountains and valleys in 3D</small></span><input type="checkbox" role="switch" name="relief"></label>
+    <label class="check switch" id="seaRow"><span>Sea depth<small>The sea gets darker the deeper it is</small></span><input type="checkbox" role="switch" name="sea"></label>
+    <label class="check switch"><span>Slow rotation<small>The globe turns when no trip is open</small></span><input type="checkbox" role="switch" name="spin"></label>
+    <label class="check switch"><span>Place names<small>City names on the globe when a trip is open</small></span><input type="checkbox" role="switch" name="names"></label>
+    <div class="pick"><span id="setUnitsL">Distances</span><div class="chips" id="setUnits" role="radiogroup" aria-labelledby="setUnitsL"></div></div>
+    <p class="credits" id="version"></p>
     <div class="actions"><button class="primary" value="ok">Done</button></div>
   </form></dialog>
 

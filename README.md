@@ -49,6 +49,10 @@ npm test                        # model checks
 cd src-tauri && cargo test      # storage checks
 ```
 
+## Versions
+
+What each version brought, and how to number the next one: [CHANGELOG.md](CHANGELOG.md).
+
 ## Layout
 
 | Path | What |

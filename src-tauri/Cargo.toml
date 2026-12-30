@@ -1,6 +1,6 @@
 [package]
 name = "little-prince"
-version = "0.1.0"
+version = "0.3.0"
 description = "Offline travel journal on a globe"
 authors = ["Firmo"]
 edition = "2021"

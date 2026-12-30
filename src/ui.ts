@@ -19,6 +19,11 @@ export const icon = (name: string) => {
 export const esc = (s = '') => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const rgba = (hex: string, a: number) => `rgba(${hex.slice(1).match(/../g)!.map(h => parseInt(h, 16))},${a})`;
 export const fmt = (n: number) => Math.round(n).toLocaleString('en');
+/** Distances are stored in km; Settings picks how they are shown */
+export const units = { miles: false };
+export const len = (km: number) => fmt(units.miles ? km / 1.609344 : km);
+export const unit = () => units.miles ? 'mi' : 'km';
+export const dist = (km: number) => `${len(km)} ${unit()}`;
 /** "2025-05-02" → "2 May" (or any Intl format) */
 export const dfmt = (iso: string, o: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) =>
   iso ? new Date(iso + 'T00:00').toLocaleDateString('en-GB', o) : '';
