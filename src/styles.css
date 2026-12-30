@@ -279,6 +279,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .switch input:checked::after { transform: translateX(18px); }
 .switch input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .sh2 { margin: 14px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+#seaRow[hidden] { display: none; }
 #bkSummary { margin: 4px 0; font-size: 13px; }
 .desk-only { display: none; }
 @media (pointer: fine) { .desk-only { display: inline; } }

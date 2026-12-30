@@ -818,15 +818,26 @@ function setView(sat: boolean) {
 $('#layers').onclick = () => setView(!satellite);
 
 // ---------- Settings (per device) ----------
-const settings: { relief: boolean } = { relief: true };
+const settings = { relief: true, sea: true };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('lp-settings') ?? '{}')); } catch { /* defaults */ }
+const saveSettings = () => { try { localStorage.setItem('lp-settings', JSON.stringify(settings)); } catch { /* private mode: not remembered */ } };
 const setRelief = $<HTMLInputElement>('#setRelief');
 setRelief.checked = settings.relief;
 globe.relief(settings.relief);
 setRelief.onchange = () => {
   settings.relief = setRelief.checked;
-  try { localStorage.setItem('lp-settings', JSON.stringify(settings)); } catch { /* private mode: not remembered */ }
+  saveSettings();
   globe.relief(settings.relief);
+};
+// Computers only for now: phones and tablets don't get the switch and don't download the picture
+const setSea = $<HTMLInputElement>('#setSea'), seaOk = matchMedia('(pointer: fine)').matches;
+$('#seaRow').hidden = !seaOk;
+setSea.checked = settings.sea;
+if (seaOk) globe.sea(settings.sea);
+setSea.onchange = () => {
+  settings.sea = setSea.checked;
+  saveSettings();
+  globe.sea(settings.sea);
 };
 $('#gear').innerHTML = icon('Settings');
 $('#gear').onclick = () => $<HTMLDialogElement>('#settings').showModal();

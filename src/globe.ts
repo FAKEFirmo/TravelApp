@@ -4,6 +4,7 @@ import { TextureLoader, SRGBColorSpace, Group, Mesh, LineSegments, LineBasicMate
 import GeoJsonGeometry from 'three-geojson-geometry';
 import landUrl from './data/land.bin?url';
 import reliefUrl from './data/relief.png';
+import seaUrl from './data/sea.jpg';
 import satelliteUrl from './assets/earth-blue-marble.jpg';
 import { MODES, KINDS, km, type Activity, type LegView, type Place, type TripView } from './model';
 import { icon, esc, rgba, fmt } from './ui';
@@ -128,7 +129,7 @@ export function centre(points: { lat: number; lng: number }[], min = 0.35) {
 type Mark = { lat: number; lng: number; p?: Place; label?: boolean; a?: Activity; more?: number };
 
 export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeEvents) {
-  let sat = false, wantRelief = false, lastAlt = 2.4, satTex: any = null, layer: ReturnType<typeof countryLayer> | null = null, zoomTimer = 0;
+  let sat = false, wantRelief = false, wantSea = false, lastAlt = 2.4, satTex: any = null, seaTex: any = null, layer: ReturnType<typeof countryLayer> | null = null, zoomTimer = 0;
   const s = state;
   const paintCountries = () => { const { current, visited } = s(); layer?.paint(current ? current.countries : visited, sat); };
   const arcColor = (l: any) => {
@@ -171,7 +172,9 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
 
   const mat = globe.globeMaterial() as any;
   const paint = () => {
-    mat.color.set(sat ? '#ffffff' : STYLE.ocean); mat.emissive.set(sat ? '#000000' : '#0b1438');
+    const sea = !sat && wantSea && !!seaTex?.image; // plain ocean until the depth picture has loaded
+    mat.map = sat ? satTex : sea ? seaTex : null; mat.needsUpdate = true;
+    mat.color.set(mat.map ? '#ffffff' : STYLE.ocean); mat.emissive.set(mat.map ? '#000000' : '#0b1438');
     mat.emissiveIntensity = 0.6; mat.shininess = 6;
   };
   paint();
@@ -261,6 +264,12 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
     },
     /** Terrain relief on/off (mountains raised and shaded) */
     relief(on: boolean) { wantRelief = on; layer?.relief(on); paintCountries(); restack(); },
+    /** Sea depth on/off (the ocean gets darker with depth); the picture loads the first time it's needed */
+    sea(on: boolean) {
+      wantSea = on;
+      if (on) seaTex ??= new TextureLoader().load(seaUrl, (t: any) => { t.colorSpace = SRGBColorSpace; t.anisotropy = 4; paint(); });
+      paint();
+    },
     /** Shift the globe (px) so it stays centred in the area the panel leaves free */
     offset(x: number, y: number) { globe.globeOffset([x, y]); },
     satellite(on: boolean) {
@@ -268,7 +277,6 @@ export function createGlobe(el: HTMLElement, state: () => GlobeState, on: GlobeE
       // Load the texture once and swap it in/out ourselves: globeImageUrl's async load could land after
       // switching back to stylized and tint the ocean almost black
       satTex ??= new TextureLoader().load(satelliteUrl, (t: any) => { t.colorSpace = SRGBColorSpace; mat.needsUpdate = true; });
-      mat.map = on ? satTex : null; mat.needsUpdate = true;
       paintCountries();
       paint();
     },

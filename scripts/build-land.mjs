@@ -6,9 +6,12 @@
 // Elevation: "Terrain Tiles" on AWS (Mapzen terrarium encoding; SRTM, GMTED, ETOPO1 and others, free to use with
 // attribution), zoom 4 = 4096 × 4096 px for the world (~10 km per pixel at the equator). Tiles are cached in
 // node_modules/.cache/terrain so later runs work offline.
+// Also builds src/data/relief.png (mountain shading) and src/data/sea.jpg (sea depth), painted onto the globe.
 // Run: npm run land   (after changing world.ts, the radii below or the mesh resolution)
 globalThis.window = globalThis; // the geometry libs look for window.THREE
-import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { inflateSync, deflateSync, crc32 } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { countryFeatures } from '../src/world.ts';
@@ -59,15 +62,16 @@ for (let ty = 0; ty < 1 << Z; ty++) for (let tx = 0; tx < 1 << Z; tx++) {
     elev[(ty * 256 + y) * SIZE + tx * 256 + x] = Math.round(px[i] * 256 + px[i + 1] + px[i + 2] / 256 - 32768);
   }
 }
-/** Elevation in metres at lat/lng (bilinear, Web Mercator tiles; clamped near the poles), never below sea level */
-function height(lat, lng) {
+/** Elevation in metres at lat/lng, negative under the sea (bilinear, Web Mercator tiles; clamped near the poles) */
+function ground(lat, lng) {
   const la = Math.max(-85, Math.min(85, lat)) * Math.PI / 180;
   const fx = ((lng + 180) / 360) * SIZE - 0.5, fy = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * SIZE - 0.5;
   const x0 = Math.floor(fx), y0 = Math.max(0, Math.min(SIZE - 2, Math.floor(fy))), dx = fx - x0, dy = Math.max(0, Math.min(1, fy - y0));
   const at = (x, y) => elev[y * SIZE + ((x % SIZE) + SIZE) % SIZE];
   const v = (at(x0, y0) * (1 - dx) + at(x0 + 1, y0) * dx) * (1 - dy) + (at(x0, y0 + 1) * (1 - dx) + at(x0 + 1, y0 + 1) * dx) * dy;
-  return Math.max(0, Math.round(v));
+  return v;
 }
+const height = (lat, lng) => Math.max(0, Math.round(ground(lat, lng))); // never below sea level
 // ---------- relief texture ----------
 // Equirectangular RGB: red = hillshade (sun from the north-west, 45° high; flat ground ≈ 179), green
 // = elevation (0–6,000 m → 0–255) for the snowy tint, blue unused (no alpha: browsers mangle colour where alpha is 0). The globe paints it onto the land, so valleys and ridges show at
@@ -101,6 +105,29 @@ function encodePng(px, w, h) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 writeFileSync(new URL('../src/data/relief.png', import.meta.url), encodePng(tex, TW, TH));
+
+// ---------- sea depth texture ----------
+// Equirectangular picture for the ocean sphere: darker with depth, like the blue tints of a topographic map, with a
+// gentle hillshade so ridges and trenches read. Land counts as depth 0: the countries cover it.
+const DEPTHS = [[0, 0x2f, 0x6c, 0x9e], [200, 0x25, 0x57, 0x8a], [1000, 0x1b, 0x40, 0x72], [3000, 0x13, 0x2c, 0x58], [5000, 0x0b, 0x1a, 0x3b], [7000, 0x05, 0x0c, 0x20], [11000, 0x02, 0x04, 0x0c]];
+// The tiles stop at 85°: blend the cap toward the North Pole's real depth, or the last row smears into a star
+const depth = (lat, lng) => { const t = Math.min(1, Math.max(0, (lat - 84) / 3)); return Math.max(0, -ground(lat, lng)) * (1 - t) + 4200 * t; };
+for (let y = 0; y < TH; y++) {
+  const lat = 90 - (y + 0.5) * 180 / TH, d = 180 / TH, ky = 5 / (2 * d * 111320), kx = ky / Math.max(0.05, Math.cos(lat * Math.PI / 180));
+  for (let x = 0; x < TW; x++) {
+    const lng = (x + 0.5) * 360 / TW - 180, m = depth(lat, lng);
+    const dzdx = (depth(lat, lng - d) - depth(lat, lng + d)) * kx, dzdy = (depth(lat - d, lng) - depth(lat + d, lng)) * ky;
+    const shade = Math.max(0, (-dzdx * sun[0] - dzdy * sun[1] + sun[2]) / Math.hypot(dzdx, dzdy, 1)) / sun[2]; // flat = 1
+    const k = Math.max(0.6, Math.min(1.45, 1 + (shade - 1) * 0.8));
+    const i = Math.max(1, DEPTHS.findIndex(s => s[0] >= m)), a = DEPTHS[i - 1], b = DEPTHS[i], t = (m - a[0]) / (b[0] - a[0]);
+    for (let c = 0; c < 3; c++) tex[(y * TW + x) * 3 + c] = Math.min(255, Math.round((a[c + 1] + (b[c + 1] - a[c + 1]) * t) * k));
+  }
+}
+// ponytail: JPEG through macOS's own `sips` (a PNG is several times bigger); use an image library to run this elsewhere
+const seaPng = fileURLToPath(new URL('sea.png', cache));
+writeFileSync(seaPng, encodePng(tex, TW, TH));
+execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '85', seaPng, '--out', fileURLToPath(new URL('../src/data/sea.jpg', import.meta.url))], { stdio: 'ignore' });
+rmSync(seaPng);
 
 // three-globe's axes: y up through the north pole, lng 0 toward +z
 const heightAt = (x, y, z) => height(90 - Math.acos(y / Math.hypot(x, y, z)) * 180 / Math.PI, Math.atan2(x, z) * 180 / Math.PI);
