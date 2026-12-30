@@ -8,6 +8,11 @@
 - **The rule:** the version lives in `package.json` (the apps and the Settings window read it from there), in `package-lock.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, and as an entry here. Change them together: `npm test` fails when they differ.
 - **Entries** say what changed for the person using the app, newest first.
 
+## 0.3.1 · 2026-12-30
+
+- **Widget:** the tinted and clear icon styles, and the faded look on the Mac desktop while a window is in front, now show a see-through globe instead of a white square. Visited countries take the tint.
+- **Sea depth** is off by default; switch it on in Settings.
+
 ## 0.3.0 · 2026-12-30
 
 Make it yours: new choices in Settings, remembered on each device. What you had before is the default.

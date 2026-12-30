@@ -167,97 +167,153 @@ enum Layout { case small, wide, large }
 struct GlobeView: View {
     let entry: Entry
     var layout = Layout.small
+    var mono = false         // tinted, clear or faded look, see `glass`
     var wide: Bool { layout == .wide }
+    var data: WidgetData { entry.data ?? WidgetData() }
+    var places: [V3] { data.dots.filter { $0.count == 2 }.map { V3(lat: $0[0], lng: $0[1]) } }
 
     var body: some View {
-        let data = entry.data ?? WidgetData()
-        let places = data.dots.filter { $0.count == 2 }.map { V3(lat: $0[0], lng: $0[1]) }
         ZStack(alignment: layout == .large ? .topLeading : .bottomLeading) {
-            Canvas { ctx, size in
-                var cam = Camera(places: places, sway: entry.sway)
-                cam.fit(places.isEmpty ? [V3(lat: 50, lng: -5), V3(lat: 40, lng: 25)] : places, in: size, wide: wide)
-                let rect = CGRect(origin: .zero, size: size)
-
-                // Space with a few stars
-                ctx.fill(Path(rect), with: .color(.space))
-                var rng = SplitMix(seed: 7)
-                for _ in 0..<40 {
-                    let s = rng.next() * 1.2 + 0.3
-                    ctx.fill(Path(ellipseIn: CGRect(x: rng.next() * size.width, y: rng.next() * size.height * 0.5, width: s, height: s)),
-                             with: .color(.white.opacity(rng.next() * 0.5 + 0.15)))
-                }
-
-                // The Earth: silhouette from the horizon circle, with atmosphere glow along the limb
-                var earth = Path(); earth.addLines(cam.horizon()); earth.closeSubpath()
-                ctx.drawLayer { glow in
-                    glow.addFilter(.blur(radius: size.width * 0.04))
-                    glow.stroke(earth, with: .color(.air), lineWidth: size.width * 0.05)
-                }
-                ctx.stroke(earth, with: .color(Color(hex: "b9d0ff").opacity(0.8)), lineWidth: 1.2) // thin bright limb
-                ctx.fill(earth, with: .linearGradient(Gradient(colors: [Color(hex: "1c3577"), .ocean, Color(hex: "0c173a")]),
-                                                      startPoint: CGPoint(x: size.width * 0.7, y: 0), endPoint: CGPoint(x: size.width * 0.3, y: size.height)))
-                ctx.clip(to: earth)
-
-                // Countries (visited ones in gold, with a warm glow like city lights at night)
-                let visited = Set(data.visited)
-                var borders = Path(), gold = Path()
-                for country in Store.world {
-                    var shape = Path()
-                    for ring in country.p {
-                        let pts = ring.map { V3(lat: $0[1], lng: $0[0]) }
-                        let proj = pts.map { cam.project($0) }
-                        guard proj.contains(where: { $0.1 }) else { continue }
-                        shape.addLines(zip(pts, proj).map { $0.1.1 ? $0.1.0 : cam.project(cam.clampToHorizon($0.0)).0 })
-                        shape.closeSubpath()
-                    }
-                    if shape.isEmpty { continue }
-                    let on = visited.contains(country.n)
-                    ctx.fill(shape, with: .color(on ? .visited : .land))
-                    if on { gold.addPath(shape) }
-                    borders.addPath(shape)
-                }
-                ctx.drawLayer { glow in
-                    glow.addFilter(.blur(radius: size.width * 0.025))
-                    glow.fill(gold, with: .color(.glow.opacity(0.55)))
-                }
-                ctx.stroke(borders, with: .color(.border), lineWidth: 0.4)
-
-                // Haze towards the horizon, like the atmosphere seen at an angle
-                if let top = cam.horizon(40).map(\.y).min() {
-                    ctx.fill(Path(rect), with: .linearGradient(Gradient(colors: [Color.air.opacity(0.35), .clear]),
-                                                                startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: top + size.height * 0.28)))
-                }
-
-                // Routes: great circles lifted in the middle, glowing
-                var routes: [(Path, Color)] = []
-                for (i, a) in data.arcs.enumerated() where a.count == 4 {
-                    let from = V3(lat: a[0], lng: a[1]), to = V3(lat: a[2], lng: a[3])
-                    let span = acos(max(-1, min(1, from.dot(to))))
-                    var line = Path(), drawing = false
-                    for s in 0...40 {
-                        let t = Double(s) / 40
-                        let (p, visible) = cam.project(slerp(from, to, t), lift: sin(.pi * t) * min(0.12, span * 0.12))
-                        if visible { drawing ? line.addLine(to: p) : line.move(to: p); drawing = true } else { drawing = false }
-                    }
-                    routes.append((line, i < data.colors.count ? Color(hex: data.colors[i]) : .visited))
-                }
-                ctx.drawLayer { glow in
-                    glow.addFilter(.blur(radius: 2.5))
-                    for (line, color) in routes { glow.stroke(line, with: .color(color.opacity(0.8)), lineWidth: 3) }
-                }
-                for (line, color) in routes { ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.2, lineCap: .round)) }
-
-                // Places, like city lights
-                for p in places {
-                    let (q, visible) = cam.project(p)
-                    guard visible else { continue }
-                    ctx.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(.glow.opacity(0.25)))
-                    ctx.fill(Path(ellipseIn: CGRect(x: q.x - 1.7, y: q.y - 1.7, width: 3.4, height: 3.4)), with: .color(.dot))
-                }
-            }
+            if mono { glass } else { picture }
             caption(data)
         }
         .containerBackground(for: .widget) { Color.space }
+    }
+
+    func camera(_ size: CGSize) -> Camera {
+        var cam = Camera(places: places, sway: entry.sway)
+        cam.fit(places.isEmpty ? [V3(lat: 50, lng: -5), V3(lat: 40, lng: 25)] : places, in: size, wide: wide)
+        return cam
+    }
+
+    /// Outlines of the countries on the near side, and whether each was visited
+    func countries(_ cam: Camera) -> [(shape: Path, visited: Bool)] {
+        let visited = Set(data.visited)
+        return Store.world.compactMap { country in
+            var shape = Path()
+            for ring in country.p {
+                let pts = ring.map { V3(lat: $0[1], lng: $0[0]) }
+                let proj = pts.map { cam.project($0) }
+                guard proj.contains(where: { $0.1 }) else { continue }
+                shape.addLines(zip(pts, proj).map { $0.1.1 ? $0.1.0 : cam.project(cam.clampToHorizon($0.0)).0 })
+                shape.closeSubpath()
+            }
+            return shape.isEmpty ? nil : (shape, visited.contains(country.n))
+        }
+    }
+
+    /// Great circles lifted in the middle, with their colours
+    func routes(_ cam: Camera) -> [(Path, Color)] {
+        data.arcs.enumerated().filter { $0.element.count == 4 }.map { i, a in
+            let from = V3(lat: a[0], lng: a[1]), to = V3(lat: a[2], lng: a[3])
+            let span = acos(max(-1, min(1, from.dot(to))))
+            var line = Path(), drawing = false
+            for s in 0...40 {
+                let t = Double(s) / 40
+                let (p, visible) = cam.project(slerp(from, to, t), lift: sin(.pi * t) * min(0.12, span * 0.12))
+                if visible { drawing ? line.addLine(to: p) : line.move(to: p); drawing = true } else { drawing = false }
+            }
+            return (line, i < data.colors.count ? Color(hex: data.colors[i]) : .visited)
+        }
+    }
+
+    /// For the tinted and clear styles, and for the Mac desktop while a window is in front. The system drops the colours
+    /// there and keeps only opacity, so the solid picture would turn into a white square: this version is drawn with
+    /// opacity alone, on nothing, and marks the visited countries as the part that takes the tint.
+    var glass: some View {
+        ZStack {
+            Canvas { ctx, size in
+                let cam = camera(size)
+                var earth = Path(); earth.addLines(cam.horizon()); earth.closeSubpath()
+                ctx.fill(earth, with: .color(.white.opacity(0.08)))
+                ctx.stroke(earth, with: .color(.white.opacity(0.7)), lineWidth: 1.2)
+                ctx.clip(to: earth)
+                for c in countries(cam) {
+                    if !c.visited { ctx.fill(c.shape, with: .color(.white.opacity(0.16))) }
+                    ctx.stroke(c.shape, with: .color(.white.opacity(0.2)), lineWidth: 0.4)
+                }
+            }
+            Canvas { ctx, size in
+                let cam = camera(size)
+                var earth = Path(); earth.addLines(cam.horizon()); earth.closeSubpath()
+                ctx.clip(to: earth)
+                for c in countries(cam) where c.visited { ctx.fill(c.shape, with: .color(.white.opacity(0.6))) }
+            }
+            .widgetAccentable()
+            Canvas { ctx, size in
+                let cam = camera(size)
+                for (line, _) in routes(cam) { ctx.stroke(line, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round)) }
+                for p in places {
+                    let (q, visible) = cam.project(p)
+                    if visible { ctx.fill(Path(ellipseIn: CGRect(x: q.x - 2, y: q.y - 2, width: 4, height: 4)), with: .color(.white)) }
+                }
+            }
+        }
+        // Fades out behind the caption, which has no shadow here (a shadow would come out white too)
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .black.opacity(layout == .large ? 1 : 0.25), location: 0.88)],
+                             startPoint: .top, endPoint: .bottom))
+    }
+
+    var picture: some View {
+        Canvas { ctx, size in
+            let cam = camera(size)
+            let rect = CGRect(origin: .zero, size: size)
+
+            // Space with a few stars
+            ctx.fill(Path(rect), with: .color(.space))
+            var rng = SplitMix(seed: 7)
+            for _ in 0..<40 {
+                let s = rng.next() * 1.2 + 0.3
+                ctx.fill(Path(ellipseIn: CGRect(x: rng.next() * size.width, y: rng.next() * size.height * 0.5, width: s, height: s)),
+                         with: .color(.white.opacity(rng.next() * 0.5 + 0.15)))
+            }
+
+            // The Earth: silhouette from the horizon circle, with atmosphere glow along the limb
+            var earth = Path(); earth.addLines(cam.horizon()); earth.closeSubpath()
+            ctx.drawLayer { glow in
+                glow.addFilter(.blur(radius: size.width * 0.04))
+                glow.stroke(earth, with: .color(.air), lineWidth: size.width * 0.05)
+            }
+            ctx.stroke(earth, with: .color(Color(hex: "b9d0ff").opacity(0.8)), lineWidth: 1.2) // thin bright limb
+            ctx.fill(earth, with: .linearGradient(Gradient(colors: [Color(hex: "1c3577"), .ocean, Color(hex: "0c173a")]),
+                                                  startPoint: CGPoint(x: size.width * 0.7, y: 0), endPoint: CGPoint(x: size.width * 0.3, y: size.height)))
+            ctx.clip(to: earth)
+
+            // Countries (visited ones in gold, with a warm glow like city lights at night)
+            var borders = Path(), gold = Path()
+            for c in countries(cam) {
+                ctx.fill(c.shape, with: .color(c.visited ? .visited : .land))
+                if c.visited { gold.addPath(c.shape) }
+                borders.addPath(c.shape)
+            }
+            ctx.drawLayer { glow in
+                glow.addFilter(.blur(radius: size.width * 0.025))
+                glow.fill(gold, with: .color(.glow.opacity(0.55)))
+            }
+            ctx.stroke(borders, with: .color(.border), lineWidth: 0.4)
+
+            // Haze towards the horizon, like the atmosphere seen at an angle
+            if let top = cam.horizon(40).map(\.y).min() {
+                ctx.fill(Path(rect), with: .linearGradient(Gradient(colors: [Color.air.opacity(0.35), .clear]),
+                                                            startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: top + size.height * 0.28)))
+            }
+
+            // Routes: great circles lifted in the middle, glowing
+            let routes = routes(cam)
+            ctx.drawLayer { glow in
+                glow.addFilter(.blur(radius: 2.5))
+                for (line, color) in routes { glow.stroke(line, with: .color(color.opacity(0.8)), lineWidth: 3) }
+            }
+            for (line, color) in routes { ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.2, lineCap: .round)) }
+
+            // Places, like city lights
+            for p in places {
+                let (q, visible) = cam.project(p)
+                guard visible else { continue }
+                ctx.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(.glow.opacity(0.25)))
+                ctx.fill(Path(ellipseIn: CGRect(x: q.x - 1.7, y: q.y - 1.7, width: 3.4, height: 3.4)), with: .color(.dot))
+            }
+        }
     }
 
     @ViewBuilder func caption(_ data: WidgetData) -> some View {
@@ -273,7 +329,7 @@ struct GlobeView: View {
                 captionBody(data)
             }
         }
-        .foregroundStyle(Color.dot).shadow(color: .black.opacity(0.6), radius: 3)
+        .foregroundStyle(Color.dot).shadow(color: .black.opacity(mono ? 0 : 0.6), radius: 3)
         .padding(layout == .small ? 10 : 14)
     }
 
@@ -283,11 +339,11 @@ struct GlobeView: View {
                 Text("\(data.countries) countries").font(.system(size: 15, weight: .bold, design: .rounded))
                 Text("\(data.trips) trips · \(data.km.formatted()) km").font(.system(size: 11, weight: .medium, design: .rounded)).opacity(0.85)
             }
-            .foregroundStyle(Color.dot).shadow(color: .black.opacity(0.6), radius: 3)
+            .foregroundStyle(Color.dot).shadow(color: .black.opacity(mono ? 0 : 0.6), radius: 3)
         } else {
             Text("\(data.countries) countries · \(data.km.formatted()) km")
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(Color.dot).shadow(color: .black.opacity(0.6), radius: 3)
+                .foregroundStyle(Color.dot).shadow(color: .black.opacity(mono ? 0 : 0.6), radius: 3)
         }
     }
 }
@@ -306,8 +362,9 @@ struct SplitMix {
 
 struct WidgetEntryView: View {
     @Environment(\.widgetFamily) var family
+    @Environment(\.widgetRenderingMode) var mode
     let entry: Entry
-    var body: some View { GlobeView(entry: entry, layout: family == .systemMedium ? .wide : family == .systemLarge ? .large : .small) }
+    var body: some View { GlobeView(entry: entry, layout: family == .systemMedium ? .wide : family == .systemLarge ? .large : .small, mono: mode != .fullColor) }
 }
 
 #if !PREVIEW // scripts can render GlobeView to an image with -DPREVIEW

@@ -819,7 +819,7 @@ function setView(sat: boolean) {
 $('#layers').onclick = () => setView(!satellite);
 
 // ---------- Settings (per device) ----------
-const settings = { relief: true, sea: true, spin: true, names: true, theme: 'night', accent: 'gold', units: 'km' };
+const settings = { relief: true, sea: false, spin: true, names: true, theme: 'night', accent: 'gold', units: 'km' };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('lp-settings') ?? '{}')); } catch { /* defaults */ }
 if (!Object.hasOwn(THEMES, settings.theme)) settings.theme = 'night';
 if (!Object.hasOwn(ACCENTS, settings.accent)) settings.accent = 'gold';
